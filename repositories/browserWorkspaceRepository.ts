@@ -18,6 +18,7 @@ import type {
   WorkspaceDocument,
   WorkspaceDraft,
   WorkspaceRepository,
+  WorkspaceScanOptions,
   WorkspaceScanResult,
   WorkspaceSession,
   WorkspaceSupportStatus,
@@ -58,6 +59,8 @@ export interface WorkspaceFileSystemAdapter {
   loadLastOpened: (workspaceId: string) => Promise<string | null>;
   saveViewMode: (mode: WorkspaceViewMode) => Promise<void>;
   loadViewMode: () => Promise<WorkspaceViewMode | null>;
+  saveShowGitignored: (workspaceId: string, show: boolean) => Promise<void>;
+  loadShowGitignored: (workspaceId: string) => Promise<boolean | null>;
 }
 
 const draftKey = (workspaceId: string, path: string) =>
@@ -205,6 +208,15 @@ export const browserWorkspaceFileSystem: WorkspaceFileSystemAdapter = {
     const db = await openWorkspaceDb();
     return (await db.get(STATE_STORE, VIEW_MODE_KEY)) ?? null;
   },
+  saveShowGitignored: async (workspaceId, show) => {
+    const db = await openWorkspaceDb();
+    await db.put(STATE_STORE, show, `${workspaceId}:showGitignored`);
+  },
+  loadShowGitignored: async (workspaceId) => {
+    const db = await openWorkspaceDb();
+    const stored = await db.get(STATE_STORE, `${workspaceId}:showGitignored`);
+    return typeof stored === "boolean" ? stored : null;
+  },
 };
 
 export class BrowserWorkspaceRepository implements WorkspaceRepository {
@@ -271,9 +283,12 @@ export class BrowserWorkspaceRepository implements WorkspaceRepository {
     );
   };
 
-  scan = async (session: WorkspaceSession): Promise<WorkspaceScanResult> => {
+  scan = async (
+    session: WorkspaceSession,
+    options?: WorkspaceScanOptions,
+  ): Promise<WorkspaceScanResult> => {
     try {
-      return await scanWorkspace(session.directoryHandle);
+      return await scanWorkspace(session.directoryHandle, options);
     } catch (error) {
       throw await this.toMissingError(session, "", error);
     }
@@ -404,6 +419,12 @@ export class BrowserWorkspaceRepository implements WorkspaceRepository {
     this.fileSystem.saveViewMode(mode);
 
   loadViewMode = () => this.fileSystem.loadViewMode();
+
+  saveShowGitignored = (workspaceId: string, show: boolean) =>
+    this.fileSystem.saveShowGitignored(workspaceId, show);
+
+  loadShowGitignored = (workspaceId: string) =>
+    this.fileSystem.loadShowGitignored(workspaceId);
 
   private exists = async (session: WorkspaceSession, path: string) => {
     try {

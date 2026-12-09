@@ -17,10 +17,15 @@ export interface WorkspaceAsset {
   lastModified: number;
 }
 
+export interface WorkspaceScanOptions {
+  includeGitignored?: boolean;
+}
+
 export interface WorkspaceScanResult {
   files: WorkspaceFile[];
   assets: WorkspaceAsset[];
   directories: string[];
+  gitignoredCount: number;
 }
 
 export interface WorkspaceFolder {
@@ -71,7 +76,10 @@ export interface WorkspaceRepository {
   restore: (requestPermission?: boolean) => Promise<WorkspaceSession | null>;
   requestAccess: (session: WorkspaceSession) => Promise<WorkspaceSession>;
   reconnect: () => Promise<WorkspaceSession>;
-  scan: (session: WorkspaceSession) => Promise<WorkspaceScanResult>;
+  scan: (
+    session: WorkspaceSession,
+    options?: WorkspaceScanOptions,
+  ) => Promise<WorkspaceScanResult>;
   createDirectory: (session: WorkspaceSession, path: string) => Promise<void>;
   read: (session: WorkspaceSession, path: string) => Promise<WorkspaceDocument>;
   create: (

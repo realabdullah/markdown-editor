@@ -16,6 +16,8 @@ const {
   files,
   assets,
   directories,
+  gitignoredCount,
+  showGitignored,
   scanState,
   document: activeDocument,
   editorContent,
@@ -37,6 +39,8 @@ const {
   createDirectory,
   save,
   setEditorContent,
+  restoreShowGitignored,
+  setShowGitignored,
   restoreLastOpened,
   reconnect,
   resolveConflictByReloading,
@@ -49,11 +53,17 @@ const {
   viewMode,
   mobilePane,
   isNarrow,
+  isSidebarOpen,
+  isMobileSidebarOpen,
+  sidebarVisible,
   isPaletteOpen,
   isOutlineOpen,
   isSettingsOpen,
   showEditor,
   showPreview,
+  toggleSidebar,
+  openSidebar,
+  closeMobileSidebar,
   setViewMode,
   setMobilePane,
   restoreViewMode,
@@ -78,10 +88,10 @@ const isReady = ref(false);
 const isBusy = ref(false);
 const supportStatus = ref<WorkspaceSupportStatus>("unknown");
 const secureUrl = ref("");
-const isSidebarOpen = ref(false);
 const openError = ref("");
 const newFileName = ref("");
 const selectedFolderPath = ref("");
+const collapsedFolders = ref<Set<string>>(new Set());
 const contextMenu = reactive({
   open: false,
   x: 0,
@@ -162,6 +172,8 @@ const activeOutlineId = computed(() => outlineIdAtLine(outline.value, viewLine.v
 
 const loadWorkspace = async () => {
   if (session.value?.permissionState !== "granted") return;
+  collapsedFolders.value = new Set();
+  await restoreShowGitignored();
   await scan();
   await restoreLastOpened();
 };
@@ -231,11 +243,64 @@ const reconnectFolder = async () => {
   }
 };
 
+const collectCollapsibleFolders = (
+  folder: typeof tree.value,
+  paths: string[] = [],
+): string[] => {
+  for (const child of folder.folders) {
+    if (child.folders.length > 0 || child.files.length > 0) {
+      paths.push(child.path);
+      collectCollapsibleFolders(child, paths);
+    }
+  }
+  return paths;
+};
+
+const collapsibleFolderPaths = computed(() => collectCollapsibleFolders(tree.value));
+
+const allFoldersCollapsed = computed(
+  () =>
+    collapsibleFolderPaths.value.length > 0 &&
+    collapsibleFolderPaths.value.every((path) => collapsedFolders.value.has(path)),
+);
+
+const toggleFolder = (path: string) => {
+  const next = new Set(collapsedFolders.value);
+  if (next.has(path)) {
+    next.delete(path);
+  } else {
+    next.add(path);
+  }
+  collapsedFolders.value = next;
+};
+
+const expandAncestors = (path: string) => {
+  if (!collapsedFolders.value.size) return;
+  const parts = path.split("/");
+  parts.pop();
+  if (!parts.length) return;
+  const next = new Set(collapsedFolders.value);
+  let changed = false;
+  let current = "";
+  for (const part of parts) {
+    current = current ? `${current}/${part}` : part;
+    if (next.delete(current)) changed = true;
+  }
+  if (changed) collapsedFolders.value = next;
+};
+
+const toggleAllFolders = () => {
+  collapsedFolders.value = allFoldersCollapsed.value
+    ? new Set()
+    : new Set(collapsibleFolderPaths.value);
+};
+
 const openPath = async (path: string) => {
   await openFile(path);
+  expandAncestors(path);
   viewLine.value = 1;
   if (isNarrow.value) {
-    isSidebarOpen.value = false;
+    closeMobileSidebar();
     setMobilePane("write");
   }
 };
@@ -252,8 +317,11 @@ const submitNewFile = async () => {
   const name = newFileName.value.trim();
   if (!name) return;
   await createFile(name, selectedFolderPath.value);
+  if (selectedFolderPath.value) {
+    expandAncestors(`${selectedFolderPath.value}/${name}`);
+  }
   newFileName.value = "";
-  if (isNarrow.value) isSidebarOpen.value = false;
+  if (isNarrow.value) closeMobileSidebar();
 };
 
 const promptForFolder = async (parentPath = selectedFolderPath.value) => {
@@ -261,7 +329,10 @@ const promptForFolder = async (parentPath = selectedFolderPath.value) => {
   const name = window.prompt("Folder name");
   if (!name?.trim()) return;
   const path = await createDirectory(name, parentPath);
-  if (path) selectedFolderPath.value = path;
+  if (path) {
+    selectedFolderPath.value = path;
+    expandAncestors(path);
+  }
   contextMenu.open = false;
 };
 
@@ -275,8 +346,9 @@ const promptForFile = async (parentPath = selectedFolderPath.value) => {
   const name = window.prompt("Markdown file name");
   if (!name?.trim()) return;
   await createFile(name, parentPath);
+  if (parentPath) expandAncestors(`${parentPath}/${name}`);
   contextMenu.open = false;
-  if (isNarrow.value) isSidebarOpen.value = false;
+  if (isNarrow.value) closeMobileSidebar();
 };
 
 const openTreeContextMenu = (
@@ -358,7 +430,7 @@ const copyMarkdown = async () => {
 };
 
 const focusWorkspaceSearch = () => {
-  isSidebarOpen.value = true;
+  openSidebar();
   nextTick(() => {
     window.document.getElementById("workspace-search")?.focus();
   });
@@ -384,6 +456,28 @@ const commands = computed<WorkspaceCommand[]>(() => [
     hint: "View",
     run: () => setViewMode(mode.value),
   })),
+  {
+    id: "sidebar",
+    label: sidebarVisible.value ? "Hide the file tree" : "Show the file tree",
+    hint: "Ctrl \\",
+    run: toggleSidebar,
+  },
+  ...(collapsibleFolderPaths.value.length
+    ? [
+        {
+          id: "toggle-folders",
+          label: allFoldersCollapsed.value ? "Expand all folders" : "Collapse all folders",
+          hint: "View",
+          run: toggleAllFolders,
+        },
+      ]
+    : []),
+  {
+    id: "gitignored",
+    label: showGitignored.value ? "Hide gitignored files" : "Show gitignored files",
+    hint: "Workspace",
+    run: () => setShowGitignored(!showGitignored.value),
+  },
   {
     id: "outline",
     label: isOutlineOpen.value ? "Hide the outline" : "Show the outline",
@@ -424,6 +518,11 @@ const handleKeydown = (event: KeyboardEvent) => {
   if (event.shiftKey && key === "f") {
     event.preventDefault();
     focusWorkspaceSearch();
+    return;
+  }
+  if (key === "\\") {
+    event.preventDefault();
+    toggleSidebar();
     return;
   }
   if (key === ",") {
@@ -507,16 +606,45 @@ onBeforeUnmount(() => {
       v-else
       class="flex h-[100dvh] flex-col bg-panel"
     >
-      <header class="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:px-5">
+      <header class="flex h-14 shrink-0 items-center gap-3 border-b border-line px-3 sm:pr-5">
         <button
           v-if="session?.permissionState === 'granted'"
-          class="rounded-md border border-line-strong px-2.5 py-1.5 text-sm hover:bg-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-focus lg:hidden"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line-strong text-ink-muted hover:bg-raised hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          :class="sidebarVisible && 'bg-raised text-ink'"
           type="button"
-          :aria-expanded="isSidebarOpen"
+          :aria-label="sidebarVisible ? 'Hide file tree' : 'Show file tree'"
+          :aria-expanded="sidebarVisible"
           aria-controls="workspace-sidebar"
-          @click="isSidebarOpen = !isSidebarOpen"
+          :title="sidebarVisible ? 'Hide file tree (Ctrl \\)' : 'Show file tree (Ctrl \\)'"
+          @click="toggleSidebar"
         >
-          Files
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect
+              x="1.75"
+              y="2.25"
+              width="12.5"
+              height="11.5"
+              rx="2"
+              stroke="currentColor"
+              stroke-width="1.35"
+            />
+            <path
+              v-if="sidebarVisible"
+              d="M3.75 2.75H6V13.25H3.75C2.92 13.25 2.25 12.58 2.25 11.75V4.25C2.25 3.42 2.92 2.75 3.75 2.75Z"
+              fill="currentColor"
+              fill-opacity="0.2"
+            />
+            <path
+              d="M6 2.5V13.5"
+              stroke="currentColor"
+              stroke-width="1.35"
+            />
+          </svg>
         </button>
 
         <p class="min-w-0 flex-1 truncate font-medium">
@@ -623,8 +751,11 @@ onBeforeUnmount(() => {
       >
         <aside
           id="workspace-sidebar"
-          class="w-72 shrink-0 flex-col border-r border-line lg:static lg:z-auto lg:flex"
-          :class="isSidebarOpen ? 'absolute inset-y-14 left-0 z-30 flex bg-panel' : 'hidden'"
+          class="w-72 shrink-0 flex-col border-r border-line"
+          :class="[
+            isMobileSidebarOpen ? 'absolute inset-y-14 left-0 z-30 flex bg-panel' : 'hidden',
+            isSidebarOpen ? 'lg:static lg:z-auto lg:flex' : 'lg:hidden',
+          ]"
         >
           <WorkspaceSearch
             v-model="searchQuery"
@@ -633,7 +764,34 @@ onBeforeUnmount(() => {
             :indexed-count="indexedCount"
             :file-count="files.length"
             @open="openSearchResult"
-          />
+          >
+            <template #actions>
+              <button
+                v-if="!searchQuery.trim() && collapsibleFolderPaths.length"
+                class="shrink-0 rounded px-1.5 py-0.5 text-xs text-ink-subtle hover:bg-raised hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                type="button"
+                @click="toggleAllFolders"
+              >
+                {{ allFoldersCollapsed ? "Expand all" : "Collapse all" }}
+              </button>
+            </template>
+          </WorkspaceSearch>
+
+          <div
+            v-if="!searchQuery.trim() && (gitignoredCount > 0 || showGitignored)"
+            class="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-xs text-ink-subtle"
+          >
+            <span class="min-w-0 truncate">
+              {{ showGitignored ? "Including gitignored" : "Gitignored hidden" }}
+            </span>
+            <button
+              class="shrink-0 rounded px-1.5 py-0.5 text-xs text-ink-muted hover:bg-raised hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              type="button"
+              @click="setShowGitignored(!showGitignored)"
+            >
+              {{ showGitignored ? "Hide" : "Show" }}
+            </button>
+          </div>
 
           <nav
             v-show="!searchQuery.trim()"
@@ -658,8 +816,10 @@ onBeforeUnmount(() => {
               :folder="tree"
               :active-path="activeDocument?.path || ''"
               :selected-folder-path="selectedFolderPath"
+              :collapsed-paths="collapsedFolders"
               @open="openPath"
               @select-folder="selectedFolderPath = $event"
+              @toggle-folder="toggleFolder"
               @context="openTreeContextMenu"
             />
           </nav>

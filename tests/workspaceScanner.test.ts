@@ -9,10 +9,13 @@ import {
   createMemoryDirectory,
 } from "./helpers/memoryFileSystem";
 
-const scanAll = async (files: Record<string, string>) => {
+const scanAll = async (
+  files: Record<string, string>,
+  options?: { includeGitignored?: boolean },
+) => {
   const { root, ready } = createMemoryDirectory(files);
   await ready;
-  return scanWorkspace(asDirectoryHandle(root));
+  return scanWorkspace(asDirectoryHandle(root), options);
 };
 
 const scan = async (files: Record<string, string>) =>
@@ -50,15 +53,38 @@ describe("scanWorkspace", () => {
     expect(files.map((file) => file.path)).toEqual(["keep.md"]);
   });
 
-  it("applies root .gitignore rules", async () => {
-    const files = await scan({
+  it("applies root .gitignore rules and counts hidden entries", async () => {
+    const result = await scanAll({
       ".gitignore": "private/\nsecret.md\n",
       "public.md": "yes",
       "secret.md": "no",
       "private/notes.md": "no",
     });
 
-    expect(files.map((file) => file.path)).toEqual(["public.md"]);
+    expect(result.files.map((file) => file.path)).toEqual(["public.md"]);
+    expect(result.gitignoredCount).toBe(2);
+  });
+
+  it("includes gitignored directories and files when requested while still excluding build tooling", async () => {
+    const result = await scanAll(
+      {
+        ".gitignore": "docs/\nsecret.md\n",
+        "public.md": "yes",
+        "secret.md": "local",
+        "docs/PRD.md": "# PRD",
+        "node_modules/pkg/readme.md": "no",
+        "dist/doc.md": "no",
+      },
+      { includeGitignored: true },
+    );
+
+    expect(result.files.map((file) => file.path)).toEqual([
+      "docs/PRD.md",
+      "public.md",
+      "secret.md",
+    ]);
+    expect(result.directories).toEqual(["docs"]);
+    expect(result.gitignoredCount).toBeGreaterThan(0);
   });
 
   it("keeps oversized files editable but out of the content index", async () => {

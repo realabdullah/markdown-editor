@@ -7,6 +7,7 @@ export const createMemoryAdapter = (handle: FileSystemDirectoryHandle) => {
   let permission: PermissionState = "prompt";
   const drafts = new Map<string, WorkspaceDraft>();
   const lastOpened = new Map<string, string>();
+  const showGitignored = new Map<string, boolean>();
   /** Records each call, so a test can assert nothing was read before one. */
   const permissionCalls: boolean[] = [];
   let viewMode: WorkspaceViewMode | null = null;
@@ -39,6 +40,11 @@ export const createMemoryAdapter = (handle: FileSystemDirectoryHandle) => {
       viewMode = mode;
     },
     loadViewMode: async () => viewMode,
+    saveShowGitignored: async (workspaceId, show) => {
+      showGitignored.set(workspaceId, show);
+    },
+    loadShowGitignored: async (workspaceId) =>
+      showGitignored.get(workspaceId) ?? null,
   };
 
   return {

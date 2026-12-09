@@ -299,4 +299,32 @@ describe("BrowserWorkspaceRepository folders that move on disk", () => {
     ).toBe("unsaved text");
     expect((await repository.read(reconnected, "new-note.md")).content).toBe("# Note\n");
   });
+
+  it("persists showGitignored per workspace and passes it to scan", async () => {
+    const created = createMemoryDirectory(
+      {
+        ".gitignore": "docs/\n",
+        "README.md": "# Root\n",
+        "docs/PRD.md": "# PRD\n",
+      },
+      "hunkyard",
+    );
+    await created.ready;
+    const memory = createMemoryAdapter(asDirectoryHandle(created.root));
+    const repository = new BrowserWorkspaceRepository(memory.adapter);
+    const session = await repository.open();
+
+    expect(await repository.loadShowGitignored(session.id)).toBeNull();
+    expect((await repository.scan(session)).files.map((f) => f.path)).toEqual([
+      "README.md",
+    ]);
+
+    await repository.saveShowGitignored(session.id, true);
+    expect(await repository.loadShowGitignored(session.id)).toBe(true);
+    expect(
+      (await repository.scan(session, { includeGitignored: true })).files.map(
+        (f) => f.path,
+      ),
+    ).toEqual(["README.md", "docs/PRD.md"]);
+  });
 });

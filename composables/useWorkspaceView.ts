@@ -12,9 +12,35 @@ export const useWorkspaceView = () => {
     () => "write",
   );
   const isNarrow = useState<boolean>("workspaceIsNarrow", () => false);
+  const isSidebarOpen = useState<boolean>("workspaceSidebarOpen", () => true);
+  const isMobileSidebarOpen = useState<boolean>("workspaceMobileSidebarOpen", () => false);
   const isPaletteOpen = useState<boolean>("workspacePaletteOpen", () => false);
   const isOutlineOpen = useState<boolean>("workspaceOutlineOpen", () => true);
   const isSettingsOpen = useState<boolean>("workspaceSettingsOpen", () => false);
+
+  const sidebarVisible = computed(() =>
+    isNarrow.value ? isMobileSidebarOpen.value : isSidebarOpen.value,
+  );
+
+  const toggleSidebar = () => {
+    if (isNarrow.value) {
+      isMobileSidebarOpen.value = !isMobileSidebarOpen.value;
+    } else {
+      isSidebarOpen.value = !isSidebarOpen.value;
+    }
+  };
+
+  const openSidebar = () => {
+    if (isNarrow.value) {
+      isMobileSidebarOpen.value = true;
+    } else {
+      isSidebarOpen.value = true;
+    }
+  };
+
+  const closeMobileSidebar = () => {
+    isMobileSidebarOpen.value = false;
+  };
 
   const showEditor = computed(() =>
     isNarrow.value ? mobilePane.value === "write" : viewMode.value !== "reading",
@@ -57,11 +83,17 @@ export const useWorkspaceView = () => {
     viewMode,
     mobilePane,
     isNarrow,
+    isSidebarOpen,
+    isMobileSidebarOpen,
+    sidebarVisible,
     isPaletteOpen,
     isOutlineOpen,
     isSettingsOpen,
     showEditor,
     showPreview,
+    toggleSidebar,
+    openSidebar,
+    closeMobileSidebar,
     setViewMode,
     setMobilePane,
     restoreViewMode,

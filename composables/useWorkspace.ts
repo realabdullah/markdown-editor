@@ -29,6 +29,8 @@ export const useWorkspace = () => {
   const files = useState<WorkspaceFile[]>("workspaceFiles", () => []);
   const assets = useState<WorkspaceAsset[]>("workspaceAssets", () => []);
   const directories = useState<string[]>("workspaceDirectories", () => []);
+  const gitignoredCount = useState<number>("workspaceGitignoredCount", () => 0);
+  const showGitignored = useState<boolean>("workspaceShowGitignored", () => false);
   const scanState = useState<WorkspaceSession["scanState"]>(
     "workspaceScanState",
     () => "idle",
@@ -118,8 +120,14 @@ export const useWorkspace = () => {
     const generation = (scanGeneration += 1);
 
     try {
-      const { files: scanned, assets: scannedAssets, directories: scannedDirectories } =
-        await repository.scan(active);
+      const {
+        files: scanned,
+        assets: scannedAssets,
+        directories: scannedDirectories,
+        gitignoredCount: scannedGitignoredCount,
+      } = await repository.scan(active, {
+        includeGitignored: showGitignored.value,
+      });
       if (generation !== scanGeneration) return;
 
       // Files that are unchanged on disk keep the index built for them earlier.
@@ -146,6 +154,7 @@ export const useWorkspace = () => {
       files.value = scanned;
       assets.value = scannedAssets;
       directories.value = scannedDirectories;
+      gitignoredCount.value = scannedGitignoredCount;
       scanState.value = "complete";
       void indexContents(generation);
     } catch (error) {
@@ -459,6 +468,21 @@ export const useWorkspace = () => {
     saveStatus.value = isDirty.value ? "unsaved" : "saved";
   };
 
+  const restoreShowGitignored = async () => {
+    const active = session.value;
+    if (!active) return;
+    showGitignored.value = (await repository.loadShowGitignored(active.id)) ?? false;
+  };
+
+  const setShowGitignored = async (value: boolean) => {
+    showGitignored.value = value;
+    const active = session.value;
+    if (active) {
+      await repository.saveShowGitignored(active.id, value);
+      await scan();
+    }
+  };
+
   const restoreLastOpened = async () => {
     const active = session.value;
     if (!active) return;
@@ -486,6 +510,8 @@ export const useWorkspace = () => {
     files,
     assets,
     directories,
+    gitignoredCount,
+    showGitignored,
     tree,
     scanState,
     document,
@@ -509,6 +535,8 @@ export const useWorkspace = () => {
     save,
     setEditorContent,
     refreshActiveDocument,
+    restoreShowGitignored,
+    setShowGitignored,
     restoreLastOpened,
     reconnect,
     resolveConflictByReloading,

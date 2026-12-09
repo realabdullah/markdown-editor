@@ -1,21 +1,35 @@
 <script setup lang="ts">
 import type { WorkspaceFolder } from "~/types/workspace";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     folder: WorkspaceFolder;
     activePath: string;
     selectedFolderPath?: string;
+    collapsedPaths?: ReadonlySet<string>;
     depth?: number;
   }>(),
-  { depth: 0, selectedFolderPath: "" },
+  { depth: 0, selectedFolderPath: "", collapsedPaths: () => new Set<string>() },
 );
 
 const emit = defineEmits<{
   open: [path: string];
   selectFolder: [path: string];
+  toggleFolder: [path: string];
   context: [event: MouseEvent, target: { kind: "folder" | "file"; path: string }];
 }>();
+
+const hasChildren = (child: WorkspaceFolder) =>
+  child.folders.length > 0 || child.files.length > 0;
+
+const isCollapsed = (path: string) => props.collapsedPaths.has(path);
+
+const onFolderClick = (child: WorkspaceFolder) => {
+  emit("selectFolder", child.path);
+  if (hasChildren(child)) {
+    emit("toggleFolder", child.path);
+  }
+};
 
 const forwardContext = (
   event: MouseEvent,
@@ -33,21 +47,43 @@ const forwardContext = (
       :key="child.path"
     >
       <button
-        class="w-full rounded-md px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-subtle hover:bg-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        class="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left text-xs font-semibold uppercase tracking-wide text-ink-subtle hover:bg-raised focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         :class="child.path === selectedFolderPath && 'bg-raised text-ink'"
         type="button"
-        @click="$emit('selectFolder', child.path)"
+        :aria-expanded="hasChildren(child) ? !isCollapsed(child.path) : undefined"
+        @click="onFolderClick(child)"
         @contextmenu.prevent="$emit('context', $event, { kind: 'folder', path: child.path })"
       >
-        {{ child.name }}
+        <svg
+          class="h-3 w-3 shrink-0 transition-transform duration-150"
+          :class="[
+            !hasChildren(child) && 'invisible',
+            hasChildren(child) && !isCollapsed(child.path) && 'rotate-90',
+          ]"
+          viewBox="0 0 12 12"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M4.5 2.5L8 6L4.5 9.5"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="min-w-0 truncate">{{ child.name }}</span>
       </button>
       <WorkspaceTree
+        v-if="hasChildren(child) && !isCollapsed(child.path)"
         :folder="child"
         :active-path="activePath"
         :selected-folder-path="selectedFolderPath"
+        :collapsed-paths="collapsedPaths"
         :depth="depth + 1"
         @open="$emit('open', $event)"
         @select-folder="$emit('selectFolder', $event)"
+        @toggle-folder="$emit('toggleFolder', $event)"
         @context="forwardContext"
       />
     </li>

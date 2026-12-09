@@ -37,12 +37,15 @@ const summary = computed(() => {
       >
     </div>
 
-    <p
-      class="px-3 pb-2 text-xs text-ink-subtle"
-      aria-live="polite"
-    >
-      {{ summary }}
-    </p>
+    <div class="flex items-center justify-between gap-2 px-3 pb-2">
+      <p
+        class="min-w-0 truncate text-xs text-ink-subtle"
+        aria-live="polite"
+      >
+        {{ summary }}
+      </p>
+      <slot name="actions" />
+    </div>
 
     <ul
       v-if="query.trim()"

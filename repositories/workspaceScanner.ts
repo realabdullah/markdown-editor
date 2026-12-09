@@ -4,6 +4,7 @@ import type {
   WorkspaceAsset,
   WorkspaceFile,
   WorkspaceFolder,
+  WorkspaceScanOptions,
   WorkspaceScanResult,
 } from "~/types/workspace";
 
@@ -41,19 +42,28 @@ const byPath = <T extends { path: string }>(a: T, b: T) =>
 /** Assets are recorded by path only; their bytes are read on demand. */
 export const scanWorkspace = async (
   root: FileSystemDirectoryHandle,
+  options: WorkspaceScanOptions = {},
 ): Promise<WorkspaceScanResult> => {
+  const includeGitignored = options.includeGitignored ?? false;
   const matcher = ignore().add(await readGitignore(root));
   const files: WorkspaceFile[] = [];
   const assets: WorkspaceAsset[] = [];
   const directories: string[] = [];
+  let gitignoredCount = 0;
 
   const walk = async (directory: FileSystemDirectoryHandle, prefix: string) => {
     for await (const [name, handle] of directory.entries()) {
       const path = prefix ? `${prefix}/${name}` : name;
 
       if (handle.kind === "directory") {
-        if (excluded.has(name) || matcher.ignores(`${path}/`)) {
+        if (excluded.has(name)) {
           continue;
+        }
+        if (matcher.ignores(`${path}/`)) {
+          gitignoredCount += 1;
+          if (!includeGitignored) {
+            continue;
+          }
         }
         directories.push(path);
         await walk(handle as FileSystemDirectoryHandle, path);
@@ -61,8 +71,14 @@ export const scanWorkspace = async (
       }
 
       const isAsset = isImageAssetPath(name);
-      if ((!isMarkdown(name) && !isAsset) || matcher.ignores(path)) {
+      if (!isMarkdown(name) && !isAsset) {
         continue;
+      }
+      if (matcher.ignores(path)) {
+        gitignoredCount += 1;
+        if (!includeGitignored) {
+          continue;
+        }
       }
 
       const file = await (handle as FileSystemFileHandle).getFile();
@@ -91,6 +107,7 @@ export const scanWorkspace = async (
     files: files.sort(byPath),
     assets: assets.sort(byPath),
     directories: directories.sort(),
+    gitignoredCount,
   };
 };
 
